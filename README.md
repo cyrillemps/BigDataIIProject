@@ -1,28 +1,38 @@
-# Analyse des accidents corporels de la route (BAAC 2025)
+# Répartition des accidents corporels de la route — BAAC 2025
 
-> Version de travail — compléter les éléments marqués « à renseigner » avant la remise.
+## Objectif
+Comment les accidents corporels enregistrés en France en 2025 se répartissent-ils par heure, conditions atmosphériques déclarées et département ? Cette analyse décrit les accidents recensés ; elle ne mesure pas un risque relatif au trafic et ne permet pas d'établir une causalité.
 
-## Auteurs
-Noms et prénoms : à renseigner (les deux membres du groupe).
+## Données
+Source : [Bases annuelles des accidents corporels de la circulation routière (BAAC), 2005–2025](https://www.data.gouv.fr/datasets/bases-de-donnees-annuelles-des-accidents-corporels-de-la-circulation-routiere-annees-de-2005-a-2025), fichier « Caractéristiques 2025 », Licence Ouverte / Open Licence. Le fichier réduit `caract-2025_reduit.csv` conserve 11 champs utiles (`Num_Acc`, date, heure, luminosité, département, commune, agglomération, atmosphère et collision) : 55 093 accidents, environ 2,58 Mo. La variable `atm` représente la condition atmosphérique enregistrée dans BAAC, pas une mesure météorologique externe.
 
-## Prérequis
-Accès au cluster Onyxia et à son stockage S3 ; environnement d’exécution et versions des outils : à préciser après choix de la chaîne de traitement.
+## Traitement et résultat
+Le pipeline `src/process_accidents.py` lit le CSV local avec PySpark, contrôle les identifiants et les heures, puis agrège les accidents par département, heure et code atmosphérique. Le fichier brut est conservé dans S3 ; dans l'environnement Onyxia utilisé, l'AWS CLI le télécharge dans `/tmp`, Spark traite ce fichier localement, puis l'AWS CLI envoie le résultat vers S3.
 
-## Jeu de données
-BAAC 2025 — fichier Caractéristiques. Source : [bases annuelles des accidents corporels de la circulation](https://www.data.gouv.fr/datasets/bases-de-donnees-annuelles-des-accidents-corporels-de-la-circulation-routiere-annees-de-2005-a-2025). Licence Ouverte / Open Licence. Date de téléchargement : à renseigner. Le CSV source local fait 6,62 Mo ; l’extrait de travail, limité aux 11 colonnes utiles, fait 2,58 Mo et contient 55 093 accidents.
+Résultat vérifié le 1 décembre 2026 : **55 093 accidents conservés**, **7 451 groupes agrégés**, somme de `nb_accidents` = **55 093**. Contrôles : 0 identifiant dupliqué, 0 heure invalide, 1 condition atmosphérique inconnue (`atm=-1`). Sortie CSV séparée par `;`, avec les colonnes `dep;heure;atm;nb_accidents`.
 
-## Problématique
-Comment les accidents corporels recensés en France en 2025 se répartissent-ils selon l’heure, les conditions atmosphériques déclarées et le département ? L’analyse porte sur les accidents enregistrés, pas sur un risque rapporté au trafic exposé.
+## Reproduction sur Onyxia
+Le bucket est fourni par la variable d'environnement `$LAB_BUCKET_NAME`. Ne jamais versionner de clés ou jetons AWS.
 
-## Chemins S3
-Données d’entrée utilisées par le pipeline : `s3://<bucket>/accidents/raw/caract-2025_reduit.csv` (bucket à renseigner).
-Résultats agrégés : `s3://<bucket>/accidents/processed/` (nom du résultat à préciser).
+```bash
+aws s3 --profile default cp \
+  "s3://$LAB_BUCKET_NAME/accidents/raw/caract-2025_reduit.csv" \
+  /tmp/s3_check.csv
 
-## Reproduction
-1. Obtenir le fichier Caractéristiques 2025 depuis la source ci-dessus et préparer l’extrait de travail ; la procédure exacte sera fournie dans `src/`.
-2. Déposer l’extrait dans le préfixe S3 `accidents/raw/`.
-3. Lancer le traitement depuis Onyxia avec la commande qui sera documentée dans `src/`.
-4. Vérifier indépendamment les agrégats et consulter le résultat dans `accidents/processed/`.
-5. Pour relancer, supprimer ou remplacer les sorties précédentes selon la méthode documentée dans `src/`, puis reprendre à l’étape 3.
+python src/process_accidents.py
 
-Les commandes, outils, noms de sorties et méthode de redémarrage restent à compléter après validation du workflow Onyxia. Les captures d’exécution seront ajoutées dans `evidence/`.
+aws s3 --profile default cp \
+  /tmp/accidents_heure_atm_departement/ \
+  "s3://$LAB_BUCKET_NAME/accidents/processed/accidents_heure_atm_departement_v2/" \
+  --recursive
+
+aws s3 --profile default cp \
+  "s3://$LAB_BUCKET_NAME/accidents/processed/accidents_heure_atm_departement_v2/" \
+  /tmp/accidents_resultat_v2/ --recursive
+
+awk -F';' 'NR>1 {s += $4} END {print "Total agrégé :", s}' \
+  /tmp/accidents_resultat_v2/part-*.csv
+```
+
+Le contrôle final doit afficher `55093`. Les captures de l'exécution, du contenu S3 et de ce contrôle sont dans [`evidence/`](evidence/). L'identité du bucket et les identifiants des auteurs sont volontairement laissés hors de ce README générique ; renseigner les noms des deux membres du groupe avant la remise.
+

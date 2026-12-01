@@ -1,61 +1,16 @@
-import os
 import time
-
 from pyspark.sql import SparkSession, functions as F
 
 
-bucket = os.environ["KUBERNETES_NAMESPACE"]
-endpoint = os.environ.get("AWS_S3_ENDPOINT", "")
-region = os.environ.get("AWS_DEFAULT_REGION", "")
-access_key = os.environ.get("AWS_ACCESS_KEY_ID", "")
-secret_key = os.environ.get("AWS_SECRET_ACCESS_KEY", "")
-session_token = os.environ.get("AWS_SESSION_TOKEN", "")
-
-if not endpoint or not access_key or not secret_key:
-    raise RuntimeError(
-        "Accès S3 absent. Réexécute le script S3 Profile Details d'Onyxia."
-    )
-
-if not endpoint.startswith(("http://", "https://")):
-    endpoint = f"https://{endpoint}"
-
-input_path = (
-    f"s3a://{bucket}/accidents/raw/caract-2025_reduit.csv"
-)
-output_path = (
-    f"s3a://{bucket}/accidents/processed/"
-    "accidents_heure_atm_departement"
-)
-
-builder = (
-    SparkSession.builder
-    .appName("BAAC-2025-heure-meteo-departement")
-    .config("spark.hadoop.fs.s3a.endpoint", endpoint)
-    .config("spark.hadoop.fs.s3a.path.style.access", "true")
-    .config("spark.hadoop.fs.s3a.access.key", access_key)
-    .config("spark.hadoop.fs.s3a.secret.key", secret_key)
-)
-
-if region:
-    builder = builder.config("spark.hadoop.fs.s3a.endpoint.region", region)
-
-if session_token:
-    builder = (
-        builder
-        .config("spark.hadoop.fs.s3a.session.token", session_token)
-        .config(
-            "spark.hadoop.fs.s3a.aws.credentials.provider",
-            "org.apache.hadoop.fs.s3a.TemporaryAWSCredentialsProvider",
-        )
-    )
-else:
-    builder = builder.config(
-        "spark.hadoop.fs.s3a.aws.credentials.provider",
-        "org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider",
-    )
+input_path = "/tmp/s3_check.csv"
+output_path = "/tmp/accidents_heure_atm_departement"
 
 started = time.perf_counter()
-spark = builder.getOrCreate()
+spark = (
+    SparkSession.builder
+    .appName("BAAC-2025-heure-meteo-departement")
+    .getOrCreate()
+)
 
 try:
     df = (
@@ -138,7 +93,7 @@ try:
     print(f"atm non renseigné (-1) : {unknown_atm}")
     print(f"Accidents conservés : {expected_unique_ids}")
     print(f"Total dans le résultat : {result_total}")
-    print(f"Résultat S3 : {output_path}")
+    print(f"Résultat local : {output_path}")
     print(f"Durée totale (s) : {elapsed:.2f}")
 
 finally:
